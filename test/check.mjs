@@ -23,8 +23,12 @@ for (const [locale, timezoneId] of [['de-DE', 'Europe/Berlin'], ['en-NZ', 'Pacif
   ok(sha && sha === (await page.locator('[data-testid="build-sha"]').textContent()) && !sha.includes('__'), `${locale}: build sha ${sha} in head and footer`);
   if (locale === 'de-DE') {
     const first = await page.locator('[data-testid="incident-row"]').first().getAttribute('data-id');
-    await page.waitForFunction((f) => document.querySelector('[data-testid="incident-row"]').dataset.id !== f, first, { timeout: 30000 });
-    ok(true, `new incident at the top without reload (${first} -> ${await page.locator('[data-testid="incident-row"]').first().getAttribute('data-id')})`);
+    const listY = (await page.locator('[data-testid="incident-list"]').boundingBox()).y;
+    await page.locator('[data-testid="new-bar"]').waitFor({ timeout: 30000 });
+    ok(await page.locator('[data-testid="incident-row"]').first().getAttribute('data-id') === first, `list holds still while "${await page.locator('[data-testid="new-bar"]').textContent()}" shows`);
+    ok((await page.locator('[data-testid="incident-list"]').boundingBox()).y === listY, 'the bar does not move the list');
+    await page.locator('[data-testid="new-bar"]').click();
+    ok(await page.locator('[data-testid="incident-row"]').first().getAttribute('data-id') !== first && await page.locator('[data-testid="new-bar"]').isHidden(), `bar click brings the new incident in at the top (${first} -> ${await page.locator('[data-testid="incident-row"]').first().getAttribute('data-id')})`);
     const row = page.locator('[data-testid="incident-row"]').nth(2);
     const id = await row.getAttribute('data-id');
     await row.locator('[data-testid="ack"]').click();

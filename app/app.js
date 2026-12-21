@@ -62,35 +62,55 @@ function buildRow(i) {
   return li;
 }
 
-// R1: newest first; new incidents go in at the top. Rows that already exist are kept as they are.
-function render(incidents) {
-  const sorted = [...incidents].sort((a, b) => b.openedAt.localeCompare(a.openedAt));
-  const seen = new Set();
-  let before = list.firstChild;
+// R1 (product's decision, 2026-12-21): the list holds still while it is on screen. New incidents wait
+// behind the "N new" bar and come in at the top, newest first, when on-call clicks it. Rows on screen are
+// never moved or removed by a refresh.
+const pending = new Map(); // incident id -> incident, held until on-call takes them in
+const newBar = document.querySelector('[data-testid="new-bar"]');
+
+function updateTime(li, i) {
+  const t = li.querySelector('time');
+  if (t.getAttribute('datetime') !== i.openedAt) {
+    t.setAttribute('datetime', i.openedAt);
+    t.title = i.openedAt;
+    t.textContent = localTime(i.openedAt);
+  }
+}
+
+function insertAtTop(incidents) {
+  const sorted = [...incidents].sort((a, b) => a.openedAt.localeCompare(b.openedAt)); // oldest first …
   for (const i of sorted) {
-    seen.add(i.id);
-    let li = rows.get(i.id);
-    if (!li) {
-      li = buildRow(i);
-      rows.set(i.id, li);
-    } else {
-      const t = li.querySelector('time');
-      if (t.getAttribute('datetime') !== i.openedAt) {
-        t.setAttribute('datetime', i.openedAt);
-        t.title = i.openedAt;
-        t.textContent = localTime(i.openedAt);
-      }
-    }
-    if (li !== before) list.insertBefore(li, before);
-    before = li.nextSibling;
+    const li = buildRow(i);
+    rows.set(i.id, li);
+    list.insertBefore(li, list.firstChild); // … so the newest ends on top
   }
-  for (const [id, li] of rows) {
-    if (!seen.has(id)) {
-      li.remove();
-      rows.delete(id);
-    }
+}
+
+function showBar() {
+  newBar.hidden = pending.size === 0;
+  newBar.textContent = `${pending.size} new incident${pending.size === 1 ? '' : 's'} · show`;
+}
+
+newBar.addEventListener('click', () => {
+  insertAtTop([...pending.values()]);
+  pending.clear();
+  showBar();
+  empty.hidden = rows.size > 0;
+});
+
+function render(incidents) {
+  for (const i of incidents) {
+    const li = rows.get(i.id);
+    if (li) updateTime(li, i);
+    else pending.set(i.id, i);
   }
-  empty.hidden = sorted.length > 0;
+  if (rows.size === 0 && pending.size > 0) {
+    // Nothing on screen yet (first load): nothing can move under the pointer.
+    insertAtTop([...pending.values()]);
+    pending.clear();
+  }
+  showBar();
+  empty.hidden = rows.size > 0 || pending.size > 0;
 }
 
 async function refresh() {
