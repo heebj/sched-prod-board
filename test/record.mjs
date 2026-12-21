@@ -32,8 +32,16 @@ await page.addInitScript(() => {
 const caption = (text) => page.evaluate((t) => { document.getElementById('__cap').textContent = t; }, text);
 const rows = page.locator('[data-testid="incident-row"]');
 const topId = () => rows.first().getAttribute('data-id');
-const waitNewTop = async (prev) => page.waitForFunction((p) => document.querySelector('[data-testid="incident-row"]')?.dataset.id !== p, prev, { timeout: 60000, polling: 50 });
+const waitNewTop = async (prev) => mode === 'bar' ? takeBar(prev) : page.waitForFunction((p) => document.querySelector('[data-testid="incident-row"]')?.dataset.id !== p, prev, { timeout: 60000, polling: 50 });
 
+// New build: new incidents wait behind the bar; on-call clicks it to take them in.
+async function takeBar(prev) {
+  const bar = page.locator('[data-testid="new-bar"]');
+  await bar.waitFor({ timeout: 60000 });
+  await caption(`watch-board · the list holds still; "${await bar.textContent()}" waits above it`);
+  await page.waitForTimeout(2000);
+  await bar.hover(); await page.waitForTimeout(400); await bar.click();
+}
 log({ kind: 'open-board', url });
 await page.goto(url);
 await rows.first().waitFor();
@@ -64,6 +72,32 @@ await goodRow.locator('[data-testid="ack"]').click();
 await goodRow.locator('[data-testid="acked"]').waitFor();
 await page.waitForTimeout(2000);
 
+if (mode === 'bar') {
+  // Same hold-still ack as step 1: on-call aims at row 4, a new incident arrives before the click.
+  const aimRow = rows.nth(3);
+  const aimId = await aimRow.getAttribute('data-id');
+  const box = await aimRow.locator('[data-testid="ack"]').boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y, { steps: 12 });
+  await caption(`ack-incident · aiming at Ack on ${aimId} (row 4) — the mouse stays still from here`);
+  const bar = page.locator('[data-testid="new-bar"]');
+  await bar.waitFor({ timeout: 60000 });
+  const barAt = mmss();
+  log({ kind: 'new-bar', text: await bar.textContent() });
+  await page.waitForTimeout(250);
+  const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-testid="incident-row"]')?.dataset.id, [x, y]);
+  log({ kind: 'click', intended: aimId, under, barAt });
+  await page.mouse.down(); await page.mouse.up();
+  await page.waitForTimeout(800);
+  await caption(`ack-incident · "${await bar.textContent()}" appeared at ${barAt}; the list did not move; acked ${under}`);
+  await page.waitForTimeout(4000);
+  await bar.hover(); await page.waitForTimeout(500);
+  const before = await topId();
+  await bar.click();
+  log({ kind: 'bar-click', before, top: await topId() });
+  await caption(`watch-board · bar clicked: ${await topId()} came in at the top, newest first`);
+  await page.waitForTimeout(4000);
+}
 if (mode === 'shift') {
   // On-call aims at a row and clicks a moment later; an incident arrives in between.
   const aimRow = rows.nth(3);
